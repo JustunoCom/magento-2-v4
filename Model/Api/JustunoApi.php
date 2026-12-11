@@ -64,15 +64,35 @@ class JustunoApi implements JustunoInterface
             throw new AuthorizationException(__('Authorization header is required'));
         }
 
-        $token = str_replace('Bearer ', '', $authHeader);
+        $token = trim((string) preg_replace('/^Bearer\s+/i', '', (string) $authHeader));
         $configToken = $this->scopeConfig->getValue(
             'justuno/general/woocommerce_token',
             ScopeInterface::SCOPE_STORE
         );
 
-        if (!$configToken || $token !== $configToken) {
+        if (!is_string($configToken) || $configToken === '' || $token === ''
+            || !hash_equals($configToken, $token)) {
             throw new AuthorizationException(__('Invalid authorization token'));
         }
+    }
+
+    /**
+     * The website whose data the feeds may return. Uses the configured
+     * "Website ID" when set, otherwise the website of the store the REST
+     * request was made against, so a feed never spans every website.
+     */
+    private function getScopedWebsiteId()
+    {
+        $websiteId = $this->justunoHelper->getWebsiteId();
+        if ($websiteId !== null && $websiteId !== '') {
+            return (int) $websiteId;
+        }
+        return (int) $this->storeManager->getStore()->getWebsiteId();
+    }
+
+    private function getScopedStoreIds()
+    {
+        return $this->getStoreIdsByWebsiteId($this->getScopedWebsiteId());
     }
 
     public function getProducts($date = null, $limit = 20, $page = 1)
@@ -89,10 +109,7 @@ class JustunoApi implements JustunoInterface
             $searchCriteriaBuilder->addFilter('updated_at', $date, 'gteq');
         }
 
-        $websiteId = $this->justunoHelper->getWebsiteId();
-        if ($websiteId) {
-            $searchCriteriaBuilder->addFilter('website_id', $websiteId);
-        }
+        $searchCriteriaBuilder->addFilter('website_id', $this->getScopedWebsiteId());
 
         $searchCriteria = $searchCriteriaBuilder->create();
         $products = $this->productRepository->getList($searchCriteria);
@@ -356,10 +373,7 @@ class JustunoApi implements JustunoInterface
             $searchCriteriaBuilder->addFilter('created_at', $createdAtMin, 'gteq');
         }
 
-        $websiteId = $this->justunoHelper->getWebsiteId();
-        if ($websiteId) {
-            $searchCriteriaBuilder->addFilter('store_id', $this->getStoreIdsByWebsiteId($websiteId), 'in');
-        }
+        $searchCriteriaBuilder->addFilter('store_id', $this->getScopedStoreIds(), 'in');
 
         $searchCriteria = $searchCriteriaBuilder->create();
         $orders = $this->orderRepository->getList($searchCriteria);
@@ -455,6 +469,7 @@ class JustunoApi implements JustunoInterface
         try {
             $searchCriteriaBuilder = clone $this->searchCriteriaBuilder;
             $searchCriteriaBuilder->addFilter('customer_id', $customerId);
+            $searchCriteriaBuilder->addFilter('store_id', $this->getScopedStoreIds(), 'in');
             $searchCriteria = $searchCriteriaBuilder->create();
             $orders = $this->orderRepository->getList($searchCriteria);
             return $orders->getTotalCount();
@@ -471,6 +486,7 @@ class JustunoApi implements JustunoInterface
         try {
             $searchCriteriaBuilder = clone $this->searchCriteriaBuilder;
             $searchCriteriaBuilder->addFilter('customer_id', $customerId);
+            $searchCriteriaBuilder->addFilter('store_id', $this->getScopedStoreIds(), 'in');
             $searchCriteria = $searchCriteriaBuilder->create();
             $orders = $this->orderRepository->getList($searchCriteria);
 

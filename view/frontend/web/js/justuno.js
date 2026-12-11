@@ -15,10 +15,7 @@ define([
                 if (config.orderData) {
                     window.ju4app('order', config.orderData);
                 }
-                
-                if (config.customJs) {
-                    eval(config.customJs);
-                }
+
             });
         }
 
